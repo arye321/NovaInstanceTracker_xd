@@ -1199,6 +1199,9 @@ function NIT:updateMinimapButton(tooltip, frame)
 			if (data.honor) then
 				tooltip:AddLine("|cFF9CD6DE" .. L["Honor"] .. ":|r |cFFFFFFFF" .. NIT:calcRecordedHonor(1));
 			end
+			if (data.rankPoints) then
+				tooltip:AddLine("|cFF9CD6DE" .. L["Rank Points"] .. ":|r |cFFFFFFFF" .. NIT:commaValue(data.rankPoints));
+			end
 			--if (data.hk) then
 			--	tooltip:AddLine("|cFF9CD6DE" .. HONORABLE_KILLS .. ":|r |cFFFFFFFF" .. data.hk);
 			--end
@@ -2094,7 +2097,7 @@ function NIT:setInstanceLogFrameHeader()
 				.. "   |TInterface\\AddOns\\NovaInstanceTracker_xd\\Media\\RaidSquare:10:10:0:0|t " .. L["raid"] .. pvp;
 	end
 	NITInstanceFrame.fs:SetText(header);
-	NITInstanceFrame.fs4:SetText("|cFF9CD6DE" .. L["Click an entry to post stats."]);
+	NITInstanceFrame.fs4:SetText("|cFF9CD6DE" .. L["Left-click an entry to view details, right-click to post stats."]);
 end
 
 function NIT:openInstanceLogFrame()
@@ -2200,7 +2203,8 @@ NITPostInstanceStatsFrame:SetBackdropBorderColor(1,105/255,0,.7);
 NITPostInstanceStatsFrame:SetFrameStrata("HIGH");
 NITPostInstanceStatsFrame:SetFrameLevel(20);
 NITPostInstanceStatsFrame:SetScript("OnLeave", function(self, arg)
-	if (not MouseIsOver(NITPostInstanceStatsFrame)) then
+	--MouseIsOver() no longer exists in newer clients.
+	if (not NITPostInstanceStatsFrame:IsMouseOver()) then
 		NITPostInstanceStatsFrame:Hide();
 	end
 end)
@@ -2352,8 +2356,14 @@ function NIT:createInstanceLineFrame(type, data, count)
 			obj.tooltip:Hide();
 			--NITPostInstanceStatsFrame:Hide();
 		end)
-		obj:SetScript("OnClick", function(self)
-			openPostInstanceStatsFrame(obj)
+		obj:RegisterForClicks("LeftButtonUp", "RightButtonUp");
+		obj:SetScript("OnClick", function(self, button)
+			if (button == "RightButton") then
+				openPostInstanceStatsFrame(obj);
+			else
+				obj.tooltip:Hide();
+				NIT:openInstanceDetailsFrame(obj.id, obj.count);
+			end
 		end)
 		obj.tooltip:Hide();
 		--obj:SetScript("OnMouseDown", function(self)
@@ -2655,6 +2665,9 @@ function NIT:buildInstanceLineFrameString(v, count, logID)
 			lockoutTimeString = instance .. " (+" .. NIT:calcRecordedHonor(logID) .. " Honor)";
 		else
 			lockoutTimeString = instance .. " (Battleground)";
+		end
+		if (v.rankPoints) then
+			lockoutTimeString = lockoutTimeString .. " (+" .. v.rankPoints .. " Rank)";
 		end
 		--Display the highest bg rep earned in the match, that should be the one tied to the bg.
 		local highestRep = 0;
@@ -3138,6 +3151,10 @@ function NIT:recalcInstanceLineFramesTooltip(obj)
 			text = text .. "\n\n|cFFFFFF00" .. L["honorGains"] .. ":|r"
 			text = text .. "\n |cFF9CD6DE+" .. NIT:calcRecordedHonor(nil, data) .. "|r";
 		end
+		if (data.rankPoints) then
+			text = text .. "\n\n|cFFFFFF00" .. L["Rank Points"] .. ":|r"
+			text = text .. "\n |cFF9CD6DE+" .. NIT:commaValue(data.rankPoints) .. "|r";
+		end
 		if (data.rep and next(data.rep)) then
 			text = text .. "\n\n|cFFFFFF00" .. L["repGains"] .. ":|r"
 			for k, v in NIT:pairsByKeys(data.rep) do
@@ -3276,6 +3293,91 @@ function NIT:recalcInstanceLineFramesTooltip(obj)
 	end
 	obj.tooltip:SetWidth(obj.tooltip.fs:GetStringWidth() + 18);
 	obj.tooltip:SetHeight(obj.tooltip.fs:GetStringHeight() + 12);
+end
+
+--Window with the full data for a single log entry, opened by left clicking a line in the instance log.
+local instanceDetailsFrame;
+function NIT:openInstanceDetailsFrame(id, count)
+	local data = NIT.data.instances[id];
+	if (not data) then
+		return;
+	end
+	if (not instanceDetailsFrame) then
+		local frame = NIT:createSimpleScrollFrame("NITInstanceDetailsFrame", 300, 200, 0, 100, nil, true);
+		instanceDetailsFrame = frame;
+		tinsert(UISpecialFrames, "NITInstanceDetailsFrame");
+		frame:SetClampedToScreen(true);
+		frame:ClearAllPoints();
+		frame:SetPoint("TOPLEFT", NITInstanceFrame, "TOPRIGHT", 30, 0);
+		--Size the scroll child to the text ourselves so long entries scroll.
+		frame.scrollChild:ClearAllPoints();
+		frame.scrollChild:SetPoint("TOPLEFT", 0, 0);
+		frame.scrollChild.fs2:ClearAllPoints();
+		frame.scrollChild.fs2:SetPoint("TOPLEFT", 12, -6);
+		frame.scrollChild.fs2:SetFont(NIT.regionFont, 13);
+		local fsCalc = frame.scrollChild:CreateFontString("NITInstanceDetailsFrameFSCalc", "ARTWORK");
+		fsCalc:SetFont(NIT.regionFont, 13);
+		--Looks enough like a log line frame for the tooltip function to write the text to our window instead.
+		frame.lineObj = {
+			tooltip = {
+				fs = frame.scrollChild.fs2,
+				fsCalc = fsCalc,
+				SetWidth = function() end,
+				SetHeight = function() end,
+			},
+		};
+		frame.onUpdateFunction = "recalcInstanceDetailsFrame";
+	end
+	if (instanceDetailsFrame:IsShown() and instanceDetailsFrame.data == data) then
+		--Clicking the same entry again closes it.
+		instanceDetailsFrame:Hide();
+		return;
+	end
+	instanceDetailsFrame.data = data;
+	instanceDetailsFrame.lineObj.id = id;
+	instanceDetailsFrame.lineObj.count = count;
+	instanceDetailsFrame:SetFrameStrata(NITInstanceFrame:GetFrameStrata());
+	instanceDetailsFrame:Show();
+	instanceDetailsFrame:Raise();
+	instanceDetailsFrame.scrollFrame:SetVerticalScroll(0);
+	NIT:recalcInstanceDetailsFrame();
+end
+
+function NIT:recalcInstanceDetailsFrame()
+	local frame = instanceDetailsFrame;
+	if (not frame or not frame:IsShown()) then
+		return;
+	end
+	--Entry id's shift when instances are added or deleted, so follow the data table and not the id.
+	local obj = frame.lineObj;
+	if (NIT.data.instances[obj.id] ~= frame.data) then
+		local newID;
+		for k, v in ipairs(NIT.data.instances) do
+			if (v == frame.data) then
+				newID = k;
+				break;
+			end
+		end
+		if (not newID) then
+			--Entry was deleted.
+			frame:Hide();
+			return;
+		end
+		obj.count = obj.count + (newID - obj.id);
+		obj.id = newID;
+	end
+	NIT:recalcInstanceLineFramesTooltip(obj);
+	local width = frame.scrollChild.fs2:GetStringWidth() + 50;
+	local height = frame.scrollChild.fs2:GetStringHeight() + 12;
+	frame.scrollChild:SetSize(width, height);
+	frame:SetWidth(math.max(width, 260));
+	if (height + 16 > 700) then
+		frame:SetHeight(700);
+		frame.scrollFrame.ScrollBar:Show();
+	else
+		frame:SetHeight(math.max(height + 16, 80));
+		frame.scrollFrame.ScrollBar:Hide();
+	end
 end
 
 function NIT:getAltLockoutString(char)

@@ -369,6 +369,7 @@ L["autoSfkDoorDesc"] = "Auto dialogue with the NPC in shadowfang keep that opens
 
 L["honorGains"] = "Honor Gains";
 L["Honor"] = "Honor";
+L["Rank Points"] = "Rank Points";
 L["Won"] = "Won";
 L["Lost"] = "Lost";
 L["Arena"] = "Arena";
@@ -420,6 +421,7 @@ L["Sunreaver Warden"] = "Sunreaver Warden";
 L["Silver Covenant Warden"] = "Silver Covenant Warden";
 L["note"] = "Note:";
 L["Click an entry to post stats."] = "Click an entry to post stats.";
+L["Left-click an entry to view details, right-click to post stats."] = "Left-click an entry to view details, right-click to post stats.";
 L["Show Alts"] = "Show Alts";
 L["showAltsTooltip"] = "Show all alts in the instance log? (Lockouts are per character)";
 L["PvE"] = "PvE"; --Must be 3 letters max to fit. (PvP already exists further up)

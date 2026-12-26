@@ -785,6 +785,9 @@ function NIT:chatMsgCombatXpGain(...)
 	if (issecretvalue and issecretvalue(text)) then
 		return;
 	end
+	if (NIT:getRankPointsFromMsg(text)) then
+		return;
+	end
 	local xpGained = string.match(text, "%d+");
 	if (xpGained) then
 		if (LOCALE_koKR) then
@@ -907,6 +910,52 @@ function NIT:chatMsgCombatFactionChange(...)
 	end
 end
 
+--Forever rank points, given by some battlegrounds on win or loss: "You gain 25 Rank Points."
+--There can be more than one msg per match so they're added together.
+function NIT:getRankPointsFromMsg(text)
+	local amount = string.match(text, "^You gain ([%d,]+) Rank Points?");
+	if (amount) then
+		return tonumber((string.gsub(amount, ",", "")));
+	end
+end
+
+local lastRankPointsMsg, lastRankPointsEvent, lastRankPointsTime;
+function NIT:chatMsgRankPoints(event, text)
+	if (not text or (issecretvalue and issecretvalue(text))) then
+		return;
+	end
+	local amount = NIT:getRankPointsFromMsg(text);
+	if (not amount) then
+		return;
+	end
+	--Don't count twice if the same msg is sent through 2 different events.
+	if (text == lastRankPointsMsg and event ~= lastRankPointsEvent and GetTime() == lastRankPointsTime) then
+		return;
+	end
+	lastRankPointsMsg, lastRankPointsEvent, lastRankPointsTime = text, event, GetTime();
+	NIT:debug("Rank points gained:", amount, event);
+	local instance = NIT.data.instances[1];
+	if (not instance or instance.type ~= "bg") then
+		return;
+	end
+	--Also accept msgs that arrive just after leaving the battleground.
+	if (NIT.inInstance or (instance.leftTime and GetServerTime() - instance.leftTime <= 10)) then
+		instance.rankPoints = (instance.rankPoints or 0) + amount;
+	end
+end
+
+if (NIT.isForever) then
+	--It's not documented which event this msg uses, so check all the likely ones.
+	local rankPointsFrame = CreateFrame("Frame");
+	for _, event in ipairs({"CHAT_MSG_SYSTEM", "CHAT_MSG_COMBAT_MISC_INFO", "CHAT_MSG_COMBAT_HONOR_GAIN", "CHAT_MSG_COMBAT_XP_GAIN",
+			"CHAT_MSG_COMBAT_FACTION_CHANGE", "CHAT_MSG_CURRENCY", "CHAT_MSG_SKILL", "CHAT_MSG_LOOT", "CHAT_MSG_BG_SYSTEM_NEUTRAL"}) do
+		pcall(rankPointsFrame.RegisterEvent, rankPointsFrame, event);
+	end
+	rankPointsFrame:SetScript("OnEvent", function(self, event, text)
+		NIT:chatMsgRankPoints(event, text);
+	end)
+end
+
 --Pre cata honor recording.
 function NIT:chatMsgCombatHonorGain(...)
 	if (not NIT.inInstance or NIT.data.instances[1].type ~= "bg") then
@@ -917,6 +966,9 @@ function NIT:chatMsgCombatHonorGain(...)
 	end
 	local text = ...;
 	if (issecretvalue and issecretvalue(text)) then
+		return;
+	end
+	if (NIT:getRankPointsFromMsg(text)) then
 		return;
 	end
 	local honorGained;
@@ -1888,6 +1940,9 @@ function NIT:showInstanceStats(id, output, showAll, customPrefix, showDate)
 	if (data.isPvp) then
 		if (data.type == "bg") then
 			text = text .. pColor .. " " .. L["Honor"] .. ":|r " .. sColor .. NIT:calcRecordedHonor(nil, data) .. "|r";
+			if (data.rankPoints) then
+				text = text .. pColor .. " " .. L["Rank Points"] .. ":|r " .. sColor .. NIT:commaValue(data.rankPoints) .. "|r";
+			end
 			if (NIT.db.global.instanceStatsOutputHK) then
 				text = text .. pColor .. " " .. L["HKs"] .. ":|r " .. sColor .. (data.hk or 0) .. "|r";
 			end
