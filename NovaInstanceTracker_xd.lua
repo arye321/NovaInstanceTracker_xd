@@ -3287,6 +3287,10 @@ function NIT:recalcInstanceLineFramesTooltip(obj)
 			text = text .. "\n\n|cFFFFFF00" .. L["tradesWhileInside"] .. ":|r\n";
 			text = text .. trades;
 		end
+		if (issecretvalue and issecretvalue(text)) then
+			--Never put secret text in the tooltip, it would lock the tooltips size and position until reload.
+			text = "|cFFFFA500" .. L["Instance"] .. " " .. obj.count .. " (" .. data.instanceName .. ")|r\n" .. L["noDataInstance"] .. ".";
+		end
 		obj.tooltip.fs:SetText(text);
 	else
 		obj.tooltip.fs:SetText("|CffDEDE42Frame " .. obj.count .. "\n" .. L["noDataInstance"] .. ".");

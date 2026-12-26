@@ -1200,19 +1200,27 @@ function NIT:recordBgStats()
 			--Record me only.
 			if (not issecretvalue or not issecretvalue(name)) then
 				if (name == me) then
-					instance.kb = kb;
-					instance.hk = hk;
-					instance.deaths = deaths;
+					--Scores can be secret values until the match ends, even when our name isn't.
+					--Never store those, showing one in a tooltip permanently locks the tooltips size and position.
+					local function notSecret(value, old)
+						if (issecretvalue and issecretvalue(value)) then
+							return old;
+						end
+						return value;
+					end
+					instance.kb = notSecret(kb, instance.kb);
+					instance.hk = notSecret(hk, instance.hk);
+					instance.deaths = notSecret(deaths, instance.deaths);
 					--instance.bonusHonor = honor;
-					instance.faction = faction;
+					instance.faction = notSecret(faction, instance.faction);
 					--instance.classEnglish = classEnglish;
-					instance.damage = damage;
-					instance.healing = healing;
+					instance.damage = notSecret(damage, instance.damage);
+					instance.healing = notSecret(healing, instance.healing);
 					local objectives = {};
 					if (GetNumBattlefieldStats) then
 						for j = 1, GetNumBattlefieldStats() do
-							local score = GetBattlefieldStatData(i, j);
-							if (score and score > 0) then
+							local score = notSecret(GetBattlefieldStatData(i, j));
+							if (score and score > 0 and notSecret(faction)) then
 								local text, icon = GetBattlefieldStatInfo(j);
 								--Icons textures end in 0 or 1 for each faction.
 								--We want to display the right color for our real faction and not same faction vs same faction wrong side.
@@ -2311,6 +2319,9 @@ local function addToGroupData(unit)
 	end
 	local class, classEnglish = UnitClass(unit);
 	local guildName, guildRankName = GetGuildInfo(unit);
+	if (issecretvalue and issecretvalue(guildName)) then
+		guildName = nil;
+	end
 	if (level and name) then
 		--[[NIT.data.instances[1].group[name] = {
 			level = level,
